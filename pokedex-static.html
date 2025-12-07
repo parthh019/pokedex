@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Pokedex Neo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{--bg:#0b1020;--panel:#0f1724;--accent:#7dd3fc;--muted:#9aa4b2}
+    body{margin:0;background:var(--bg);color:var(--accent);font-family:Inter,system-ui,Arial;padding:18px}
+    h1{margin:0 0 12px 0;display:flex;gap:8px;align-items:center}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    input{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--accent)}
+    button{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--accent);cursor:pointer}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);text-align:center;transition:transform .25s;cursor:pointer}
+    .card:hover{transform:translateY(-6px)}
+    img{max-width:80px;transition:transform .35s}
+    .card:hover img{transform:rotate(-6deg) scale(1.05)}
+    .meta{color:var(--muted);margin-bottom:8px}
+    #detail-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;padding:16px}
+    #detail-card{background:var(--panel);padding:16px;border-radius:10px;max-width:600px;width:100%;color:var(--accent)}
+    #detail-card button{float:right;background:transparent;border:none;color:var(--muted);cursor:pointer}
+  </style>
+</head>
+<body>
+  <h1>Pokedex Neo <small style="color:var(--muted);font-size:14px"></small></h1>
+  <div class="controls">
+    <input id="search" placeholder="Search name..." />
+    <button id="prev">Prev</button>
+    <button id="next">Next</button>
+    <span id="meta" class="meta"></span>
+  </div>
+  <div id="list" class="grid"></div>
+
+  <div id="detail-modal">
+    <div id="detail-card">
+      <button id="detail-close">Close</button>
+      <div id="detail-content"></div>
+    </div>
+  </div>
+
+  <script>
+    const limit = 20;
+    let offset = 0;
+    async function load() {
+      document.getElementById('meta').textContent = 'Loading...';
+      try {
+        const res = await fetch('https://pokeapi.co/api/v2/pokemon?limit=' + limit + '&offset=' + offset);
+        const json = await res.json();
+        document.getElementById('meta').textContent = `Showing ${json.results.length} of ${json.count}`;
+        const list = document.getElementById('list');
+        list.innerHTML = '';
+        for (const it of json.results) {
+          const card = document.createElement('div');
+          card.className = 'card';
+          card.dataset.name = it.name;
+          const name = document.createElement('div');
+          name.textContent = it.name;
+          const img = document.createElement('img');
+          img.alt = it.name;
+          card.appendChild(img);
+          card.appendChild(name);
+          list.appendChild(card);
+          try {
+            const d = await (await fetch(it.url)).json();
+            img.src = d.sprites.front_default || '';
+          } catch (e) {
+            img.remove();
+          }
+        }
+      } catch (err) {
+        document.getElementById('meta').textContent = 'Error loading: ' + (err.message||err);
+      }
+    }
+    async function showDetails(name){
+      const content = document.getElementById('detail-content');
+      content.innerHTML = 'Loading...';
+      document.getElementById('detail-modal').style.display = 'flex';
+      try {
+        const p = await (await fetch('https://pokeapi.co/api/v2/pokemon/' + name)).json();
+        let speciesText = '';
+        let genus = '';
+        try {
+          const s = await (await fetch('https://pokeapi.co/api/v2/pokemon-species/' + name)).json();
+          const e = s.flavor_text_entries.find(x=>x.language.name==='en');
+          speciesText = e ? e.flavor_text.replace(/\n|\f/g,' ') : '';
+          const g = s.genera.find(x=>x.language.name==='en');
+          genus = g ? g.genus : '';
+        } catch(e){}
+        content.innerHTML = `
+          <h3 style="text-transform:capitalize">${p.name} (#${p.id})</h3>
+          <div style="display:flex;gap:12px;align-items:center"><img src="${p.sprites.front_default || ''}" alt="${p.name}" style="width:96px"><div style="color:var(--muted)">${genus ? '<em>'+genus+'</em><br>' : ''}${speciesText}</div></div>
+          <div style="margin-top:8px"><strong>Height:</strong> ${p.height} decimetres<br><strong>Weight:</strong> ${p.weight} hectograms<br><strong>Base exp:</strong> ${p.base_experience ?? '—'}</div>
+          <div style="margin-top:8px"><strong>Types:</strong> ${p.types.map(t=>t.type.name).join(', ')}</div>
+          <div style="margin-top:8px"><strong>Abilities:</strong> ${p.abilities.map(a=>a.ability.name).join(', ')}</div>
+        `;
+      } catch(err){
+        content.innerHTML = 'Error loading details';
+      }
+    }
+    document.getElementById('next').onclick = () => { offset += limit; load(); };
+    document.getElementById('prev').onclick = () => { offset = Math.max(0, offset - limit); load(); };
+    document.getElementById('search').oninput = async (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) return load();
+      try {
+        const r = await fetch('https://pokeapi.co/api/v2/pokemon/' + q);
+        if (!r.ok) { document.getElementById('meta').textContent = 'Not found'; return; }
+        const j = await r.json();
+        document.getElementById('list').innerHTML = '<div class="card" data-name="'+j.name+'"><img src="'+j.sprites.front_default+'"><div>'+j.name+'</div></div>';
+        document.getElementById('meta').textContent = 'Exact match';
+      } catch (err) { document.getElementById('meta').textContent = 'Error'; }
+    };
+    document.getElementById('list').addEventListener('click', (e)=>{
+      const card = e.target.closest && e.target.closest('.card');
+      if(card && card.dataset && card.dataset.name) showDetails(card.dataset.name);
+    });
+    document.getElementById('detail-close').onclick = ()=>{document.getElementById('detail-modal').style.display='none';};
+    load();
+  </script>
+</body>
+</html>
